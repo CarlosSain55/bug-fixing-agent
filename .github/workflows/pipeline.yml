@@ -1,0 +1,88 @@
+name: pipeline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch: # adds a "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  # CI: every push and pull request. Fake model, so no API key and no cost.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt ruff==0.16.9
+      - run: ruff check .
+      - run: pytest
+
+  # Live check: a real model must fix the practice repo. It runs inside GitHub's machine
+  # through Ollama, so there is no API key and no bill. It is slow (no GPU), so it only
+  # runs for a version tag or when you press the button.
+  live-eval:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LLM_MODEL: qwen3:4b
+    services:
+      ollama:
+        image: ollama/ollama
+        ports: ["11434:11434"]
+        env:
+          OLLAMA_CONTEXT_LENGTH: 16384
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Download the model
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 3 \
+            http://localhost:11434/api/pull -d "{\"model\": \"$LLM_MODEL\", \"stream\": false}"
+      - name: Let the agent try (small models are hit and miss, so allow 3 attempts)
+        run: |
+          for attempt in 1 2 3; do
+            echo "Attempt $attempt"
+            python agent.py --setup
+            if python agent.py; then exit 0; fi
+          done
+          exit 1
+
+  # CD: publish a Docker image, only for a version tag and only if everything above passed.
+  publish:
+    needs: live-eval
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Work out the image name (must be lowercase)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.ref_name }}
+            ${{ env.IMAGE }}:latest
