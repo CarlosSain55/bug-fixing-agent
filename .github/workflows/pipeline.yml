@@ -34,7 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      LLM_MODEL: qwen3:4b
+      LLM_MODEL: qwen3:8b
+      LLM_REASONING_EFFORT: none # long thinking is too slow without a GPU
     services:
       ollama:
         image: ollama/ollama
@@ -57,7 +58,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "Attempt $attempt"
             python agent.py --setup
-            if python agent.py; then exit 0; fi
+            if timeout 18m python -u agent.py; then exit 0; fi
           done
           exit 1
 

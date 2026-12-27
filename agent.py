@@ -17,6 +17,8 @@ REPO = Path("practice_repo").resolve()
 # Works with any OpenAI-compatible service. The default is Ollama on your own computer.
 BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1")
 MODEL = os.environ.get("LLM_MODEL", "qwen3:8b")
+# Optional. "none" turns off a thinking model's long reasoning, which is slow without a GPU
+REASONING_EFFORT = os.environ.get("LLM_REASONING_EFFORT")
 MAX_STEPS = 15  # Without a cap, a confused agent loops forever
 
 SYSTEM = """You fix bugs in a small Python repo.
@@ -103,10 +105,11 @@ def call_tool(name, arguments):
 def run_agent(client, goal):
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": goal}]
     tokens = 0
+    options = {"reasoning_effort": REASONING_EFFORT} if REASONING_EFFORT else {}
 
     for step in range(1, MAX_STEPS + 1):
         response = client.chat.completions.create(
-            model=MODEL, messages=messages, tools=TOOL_SCHEMAS
+            model=MODEL, messages=messages, tools=TOOL_SCHEMAS, **options
         )
         if response.usage:
             tokens += response.usage.total_tokens

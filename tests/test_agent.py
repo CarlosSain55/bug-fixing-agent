@@ -86,3 +86,12 @@ def test_model_written_code_cannot_see_the_api_key(monkeypatch):
     check = "import os\n\n\ndef test_key():\n    assert 'LLM_API_KEY' not in os.environ\n"
     (agent.REPO / "test_cart.py").write_text(check, encoding="utf-8")
     assert agent.run_tests().startswith("exit code 0\n")
+
+
+@pytest.mark.parametrize("effort", [None, "none"])
+def test_reasoning_effort_is_only_sent_when_set(monkeypatch, effort):
+    monkeypatch.setattr(agent, "REASONING_EFFORT", effort)
+    client = FakeClient([])
+    agent.run_agent(client, "fix it")
+    assert client.requests[0].get("reasoning_effort") == effort
+    assert ("reasoning_effort" in client.requests[0]) == (effort is not None)
